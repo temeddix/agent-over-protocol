@@ -8,6 +8,11 @@ services:
     environment:
       AGENT_BASE_URL: "${AGENT_BASE_URL}"
       LLM_API_KEY: "${LLM_API_KEY}"
+      # Bearer token required on the A2A JSON-RPC endpoint. The health check
+      # and the agent cards stay open, since the container probe sends no
+      # credentials and A2A clients read the card before their first call.
+      # Set in the Portainer stack environment, not here.
+      AOP_API_KEY: "${AOP_API_KEY:?set AOP_API_KEY}"
     volumes:
       - agent-context:/context
       - agent-data:/data

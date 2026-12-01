@@ -44,7 +44,11 @@ Before substantial deployment work, scan:
 - A Git/Compose update does not migrate Portainer's saved environment. Verify
   the stack and recreated container both have a nonempty `LLM_API_KEY`;
   an empty interpolated value causes a startup crash loop and public HTTP 502.
-- Expose only required runtime values such as `AGENT_BASE_URL` and `LLM_API_KEY`.
+- `AOP_API_KEY` guards the A2A JSON-RPC endpoint and is required at startup
+  (Compose fails with `set AOP_API_KEY` when it is missing). Keep it in the
+  Portainer stack environment only; `/healthz` and the agent cards stay open.
+- Expose only required runtime values such as `AGENT_BASE_URL`, `LLM_API_KEY`,
+  and `AOP_API_KEY`.
 - Do not add optional Compose environment passthroughs or implicit interpolation defaults unless the user explicitly asks.
 
 ## Context Volume And Sidecars

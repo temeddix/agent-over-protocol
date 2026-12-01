@@ -30,6 +30,7 @@ def ignore_local_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         Settings, "model_config", {**Settings.model_config, "env_file": None}
     )
+    monkeypatch.setenv("AOP_API_KEY", "test-aop-api-key")
 
 
 @pytest.fixture
@@ -236,7 +237,10 @@ async def test_a2a_tool_evidence_survives_restart(
         ) as client:
             response = await client.post(
                 "/a2a",
-                headers={"A2A-Version": "1.0"},
+                headers={
+                    "A2A-Version": "1.0",
+                    "Authorization": f"Bearer {provider_settings.aop_api_key}",
+                },
                 json={
                     "jsonrpc": "2.0",
                     "id": index,

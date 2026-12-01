@@ -11,10 +11,12 @@ from a2a.server.routes.agent_card_routes import create_agent_card_routes
 from a2a.server.routes.jsonrpc_routes import create_jsonrpc_routes
 from a2a.server.tasks import InMemoryTaskStore
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from agent_over_protocol.agent_card import build_agent_card
+from agent_over_protocol.auth import ApiKeyMiddleware
 from agent_over_protocol.context import FileInstructionProvider
 from agent_over_protocol.conversation import ConversationStore, SQLiteConversationStore
 from agent_over_protocol.executor import ChatAgentExecutor
@@ -26,6 +28,9 @@ if TYPE_CHECKING:
     from a2a.types import AgentCard
     from starlette.requests import Request
     from starlette.responses import Response
+
+
+HEALTH_PATH = "/healthz"
 
 
 async def _health(_: Request) -> Response:
@@ -66,39 +71,41 @@ def create_app(
         ),
     )
 
+    card_paths = _agent_card_paths(resolved_settings)
     routes = [
-        Route("/healthz", _health, methods=["GET"]),
-        *create_agent_card_routes(
-            agent_card,
-            card_url=normalize_path(resolved_settings.agent_card_path),
-        ),
-        *_extra_agent_card_routes(resolved_settings, agent_card),
+        Route(HEALTH_PATH, _health, methods=["GET"]),
+        *_agent_card_routes(card_paths, agent_card),
         *create_jsonrpc_routes(
             request_handler=request_handler,
             rpc_url=normalize_path(resolved_settings.agent_rpc_path),
             enable_v0_3_compat=True,
         ),
     ]
-    return Starlette(routes=routes)
+    api_key_guard = Middleware(
+        ApiKeyMiddleware,
+        api_key=resolved_settings.aop_api_key,
+        open_paths={HEALTH_PATH, *card_paths},
+    )
+    return Starlette(routes=routes, middleware=[api_key_guard])
 
 
-def _extra_agent_card_routes(
-    settings: Settings,
+def _agent_card_paths(settings: Settings) -> list[str]:
+    standard_path = normalize_path(settings.agent_standard_card_path)
+    candidates = (
+        normalize_path(settings.agent_card_path),
+        standard_path,
+        _prefixed_card_path(settings.agent_rpc_path, standard_path),
+    )
+    return list(dict.fromkeys(candidates))
+
+
+def _agent_card_routes(
+    card_paths: list[str],
     agent_card: AgentCard,
 ) -> list[Route]:
-    primary_path = normalize_path(settings.agent_card_path)
-    standard_path = normalize_path(settings.agent_standard_card_path)
-    rpc_prefixed_standard_path = _prefixed_card_path(
-        settings.agent_rpc_path,
-        standard_path,
-    )
     routes: list[Route] = []
-    seen_paths = {primary_path}
-    for card_path in (standard_path, rpc_prefixed_standard_path):
-        if card_path in seen_paths:
-            continue
+    for card_path in card_paths:
         routes.extend(create_agent_card_routes(agent_card, card_url=card_path))
-        seen_paths.add(card_path)
     return routes
 
 
