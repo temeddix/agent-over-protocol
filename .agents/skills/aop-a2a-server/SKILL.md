@@ -72,6 +72,7 @@ Keep the A2A protocol/server layer separate from the model backend. Use `OpenAIC
 - For model tool changes, inspect `llm.py`, `tools.py`, `workspace.py`, `documents.py`, `settings.py`, and `tests/test_workspace.py`.
 - Use async APIs end to end; isolate unavoidable blocking work with `asyncio.to_thread`.
 - Keep provider secrets, model routing internals, and raw API keys out of agent cards and public responses.
+- `auth.ApiKeyMiddleware` requires `AOP_API_KEY` (bearer or `X-API-Key`) on every path except `/healthz` and the agent card paths. New routes are guarded by default; add a path to the open set only if it must be reachable without credentials. The card advertises the bearer scheme.
 - Keep public functions, protocol boundaries, and provider interfaces typed.
 - Add focused tests for protocol behavior, provider adapters, tool execution, and error paths.
 

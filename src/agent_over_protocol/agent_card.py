@@ -11,6 +11,10 @@ from a2a.types import (
     AgentInterface,
     AgentProvider,
     AgentSkill,
+    HTTPAuthSecurityScheme,
+    SecurityRequirement,
+    SecurityScheme,
+    StringList,
 )
 from a2a.utils.constants import PROTOCOL_VERSION_0_3, PROTOCOL_VERSION_1_0
 
@@ -19,6 +23,7 @@ if TYPE_CHECKING:
 
 
 TEXT_MIME_TYPE = "text/plain"
+BEARER_SCHEME_NAME = "bearer"
 
 
 def build_agent_card(settings: Settings) -> AgentCard:
@@ -48,6 +53,17 @@ def build_agent_card(settings: Settings) -> AgentCard:
             push_notifications=False,
             extended_agent_card=False,
         ),
+        security_schemes={
+            BEARER_SCHEME_NAME: SecurityScheme(
+                http_auth_security_scheme=HTTPAuthSecurityScheme(
+                    scheme="Bearer",
+                    description="Send the AOP API key as a bearer token.",
+                ),
+            ),
+        },
+        security_requirements=[
+            SecurityRequirement(schemes={BEARER_SCHEME_NAME: StringList()}),
+        ],
         default_input_modes=[TEXT_MIME_TYPE],
         default_output_modes=[TEXT_MIME_TYPE],
         skills=[

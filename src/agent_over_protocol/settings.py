@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,6 +23,7 @@ class Settings(BaseSettings):
     agent_rpc_path: str = "/a2a"
     agent_card_path: str = "/.well-known/agent.json"
     agent_standard_card_path: str = "/.well-known/agent-card.json"
+    aop_api_key: str = Field(default="", min_length=1, validate_default=True)
     llm_api_key: str | None = None
     llm_base_url: str = "https://brain.temeddix.me/v1"
     llm_model: str = "toddler"

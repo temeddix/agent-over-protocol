@@ -34,7 +34,9 @@ documents storage and regression-test requirements.
 
 Current card routes: serve `/.well-known/agent.json`,
 `/.well-known/agent-card.json`, and compatibility
-`/a2a/.well-known/agent-card.json`; JSON-RPC remains at `/a2a`.
+`/a2a/.well-known/agent-card.json`; JSON-RPC remains at `/a2a`. Only the
+health check and these card paths are open; everything else needs
+`AOP_API_KEY` as a bearer token, like Brain's `BRAIN_API_KEY`.
 
 Document extraction note: Tika requests must keep `Content-Disposition` ASCII
 safe by using an ASCII fallback filename and RFC 5987 `filename*` for non-ASCII

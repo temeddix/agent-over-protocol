@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import httpx
+import pytest
+from pydantic import ValidationError
 
 from agent_over_protocol.llm import ChatMessage
 from agent_over_protocol.server import create_app
@@ -21,6 +23,7 @@ if TYPE_CHECKING:
 
 
 A2A_V1_HEADERS = {"A2A-Version": "1.0"}
+TEST_AOP_API_KEY = "test-aop-api-key"
 
 
 class FakeBackend:
@@ -56,6 +59,7 @@ async def _client(
     *,
     conversation_db_path: Path | None = None,
     settings: Settings | None = None,
+    api_key: str | None = TEST_AOP_API_KEY,
 ) -> AsyncIterator[httpx.AsyncClient]:
     temp_dir_context = (
         tempfile.TemporaryDirectory()
@@ -74,6 +78,7 @@ async def _client(
             resolved_settings = Settings(
                 agent_base_url="https://agent.example.com",
                 agent_conversation_db_path=str(db_path),
+                aop_api_key=TEST_AOP_API_KEY,
             )
         else:
             resolved_settings = settings.model_copy(
@@ -82,9 +87,11 @@ async def _client(
 
         app = create_app(settings=resolved_settings, backend=backend)
         transport = httpx.ASGITransport(app=app)
+        headers = {} if api_key is None else {"Authorization": f"Bearer {api_key}"}
         async with httpx.AsyncClient(
             transport=transport,
             base_url="http://testserver",
+            headers=headers,
         ) as client:
             yield client
 
@@ -95,6 +102,7 @@ async def test_agent_card_is_invitable() -> None:
     settings = Settings(
         agent_base_url="https://agent.example.com",
         llm_api_key="test-brain-api-key",
+        aop_api_key=TEST_AOP_API_KEY,
     )
     async with _client(backend, settings=settings) as client:
         response = await client.get("/.well-known/agent.json")
@@ -112,6 +120,10 @@ async def test_agent_card_is_invitable() -> None:
     assert "test-brain-api-key" not in response_text
     assert "brain.temeddix.me" not in response_text
     assert "toddler" not in response_text
+    assert TEST_AOP_API_KEY not in response_text
+    assert body["securitySchemes"]["bearer"]["httpAuthSecurityScheme"]["scheme"] == (
+        "Bearer"
+    )
 
 
 async def test_standard_agent_card_path_is_available() -> None:
@@ -285,6 +297,7 @@ async def test_send_message_uses_runtime_context_file(tmp_path: Path) -> None:
         agent_base_url="https://agent.example.com",
         agent_context_file=str(context_file),
         agent_context_command="Follow this A2A server runtime context.",
+        aop_api_key=TEST_AOP_API_KEY,
     )
     backend = FakeBackend(response="Context-aware response")
 
@@ -352,6 +365,70 @@ async def test_health_endpoint() -> None:
 
     assert response.status_code == httpx.codes.OK
     assert response.json() == {"status": "ok"}
+
+
+async def test_open_paths_need_no_api_key() -> None:
+    """The health check and agent cards are served without a key."""
+    backend = FakeBackend()
+    async with _client(backend, api_key=None) as client:
+        health = await client.get("/healthz")
+        card = await client.get("/.well-known/agent-card.json")
+
+    assert health.status_code == httpx.codes.OK
+    assert card.status_code == httpx.codes.OK
+
+
+async def test_rpc_without_api_key_is_rejected() -> None:
+    """A JSON-RPC request without the key never reaches the backend."""
+    backend = FakeBackend()
+    async with _client(backend, api_key=None) as client:
+        response = await client.post(
+            "/a2a",
+            headers=A2A_V1_HEADERS,
+            json=_send_message_request("hello"),
+        )
+
+    assert response.status_code == httpx.codes.UNAUTHORIZED
+    assert response.headers["www-authenticate"] == "Bearer"
+    assert backend.prompts == []
+
+
+async def test_rpc_with_wrong_api_key_is_rejected() -> None:
+    """A JSON-RPC request with a wrong key never reaches the backend."""
+    backend = FakeBackend()
+    async with _client(backend, api_key="wrong") as client:
+        response = await client.post(
+            "/a2a",
+            headers=A2A_V1_HEADERS,
+            json=_send_message_request("hello"),
+        )
+
+    assert response.status_code == httpx.codes.UNAUTHORIZED
+    assert backend.prompts == []
+
+
+async def test_rpc_accepts_x_api_key_header() -> None:
+    """The key is also accepted in the X-API-Key header."""
+    backend = FakeBackend(response="Keyed response")
+    async with _client(backend, api_key=None) as client:
+        response = await client.post(
+            "/a2a",
+            headers={**A2A_V1_HEADERS, "X-API-Key": TEST_AOP_API_KEY},
+            json=_send_message_request("hello"),
+        )
+
+    assert response.status_code == httpx.codes.OK
+    assert backend.prompts == ["hello"]
+
+
+def test_settings_require_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Startup fails when AOP_API_KEY is missing."""
+    monkeypatch.delenv("AOP_API_KEY", raising=False)
+    monkeypatch.setattr(
+        Settings, "model_config", {**Settings.model_config, "env_file": None}
+    )
+    with pytest.raises(ValidationError):
+        Settings()
 
 
 def _send_message_request(
